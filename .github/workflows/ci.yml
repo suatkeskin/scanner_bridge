@@ -39,6 +39,9 @@ jobs:
       - name: Test package
         run: flutter test
 
+      - name: Validate pub.dev package
+        run: dart pub publish --dry-run
+
       - name: Install example dependencies
         working-directory: example
         run: flutter pub get
