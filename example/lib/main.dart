@@ -265,8 +265,8 @@ class _ScannerExamplePageState extends State<ScannerExamplePage> {
             tooltip: _isChangingScannerState
                 ? 'Updating scanner'
                 : _scannerIsActive
-                    ? 'Stop scanner'
-                    : 'Start scanner',
+                ? 'Stop scanner'
+                : 'Start scanner',
             icon: _isChangingScannerState
                 ? const SizedBox(
                     width: 22,
