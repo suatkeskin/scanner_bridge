@@ -97,7 +97,8 @@ scanner.diagnostics.listen((diagnostics) {
 ## Example app
 
 The repository includes an independent real-device test app under `example/`.
-It forces the camera provider and displays provider capabilities, normalized
+It starts in automatic mode, preferring Zebra when available and falling back
+to the camera provider. It displays provider capabilities, normalized
 status/error events, the last barcode and accepted scan count.
 On Zebra devices it also displays DataWedge diagnostics such as version,
 profile name and application id.

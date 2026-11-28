@@ -281,6 +281,7 @@ void main() {
           'event': 'diagnostics',
           'dataWedgeVersion': '15.8.1',
           'profileName': 'com.example.scanner',
+          'profileDisplayName': 'SBExample (A1B2C3)',
           'applicationId': 'com.example.scanner',
         });
       await pumpEventQueue();
@@ -296,11 +297,70 @@ void main() {
       expect(errors.single.message, contains('SET_CONFIG'));
       expect(diagnostics.single.dataWedgeVersion, '15.8.1');
       expect(diagnostics.single.profileName, 'com.example.scanner');
+      expect(
+        diagnostics.single.profileDisplayName,
+        'SBExample (A1B2C3)',
+      );
 
       await resultSubscription.cancel();
       await statusSubscription.cancel();
       await errorSubscription.cancel();
       await diagnosticsSubscription.cancel();
+      await provider.dispose();
+      await events.close();
+      messenger.setMockMethodCallHandler(methodChannel, null);
+    });
+
+    test('filters transient stop and start statuses', () async {
+      final methodChannel = MethodChannel('test/zebra/lifecycle');
+      final events = StreamController<dynamic>.broadcast();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        methodChannel,
+        (call) async => call.method == 'isAvailable' ? true : null,
+      );
+      final provider = ZebraBarcodeProvider(
+        methodChannel: methodChannel,
+        eventStream: events.stream,
+      );
+      final statuses = <ScannerStatus>[];
+      final statusSubscription = provider.status.listen(statuses.add);
+
+      await provider.initialize();
+      await provider.start();
+      events
+        ..add({'event': 'status', 'status': 'DISABLED'})
+        ..add({'event': 'status', 'status': 'IDLE'})
+        ..add({'event': 'status', 'status': 'WAITING'});
+      await pumpEventQueue();
+      await Future<void>.delayed(const Duration(seconds: 1, milliseconds: 50));
+      events.add({'event': 'status', 'status': 'SCANNING'});
+      await pumpEventQueue();
+
+      await provider.stop();
+      events
+        ..add({'event': 'status', 'status': 'DISABLED'})
+        ..add({'event': 'status', 'status': 'IDLE'})
+        ..add({'event': 'status', 'status': 'WAITING'});
+      await pumpEventQueue();
+
+      await provider.start();
+      events
+        ..add({'event': 'status', 'status': 'DISABLED'})
+        ..add({'event': 'status', 'status': 'IDLE'})
+        ..add({'event': 'status', 'status': 'WAITING'});
+      await pumpEventQueue();
+      await Future<void>.delayed(const Duration(seconds: 1, milliseconds: 50));
+
+      expect(statuses, [
+        ScannerStatus.ready,
+        ScannerStatus.scanning,
+        ScannerStatus.stopped,
+        ScannerStatus.ready,
+      ]);
+
+      await statusSubscription.cancel();
       await provider.dispose();
       await events.close();
       messenger.setMockMethodCallHandler(methodChannel, null);

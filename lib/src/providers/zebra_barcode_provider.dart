@@ -9,6 +9,8 @@ import '../types.dart';
 
 /// Zebra DataWedge barcode provider.
 class ZebraBarcodeProvider implements BarcodeScannerProvider {
+  static const _statusStabilizationDelay = Duration(seconds: 1);
+
   ZebraBarcodeProvider({
     @visibleForTesting MethodChannel? methodChannel,
     @visibleForTesting EventChannel? eventChannel,
@@ -34,6 +36,11 @@ class ZebraBarcodeProvider implements BarcodeScannerProvider {
   StreamSubscription<dynamic>? _eventSubscription;
   bool _initialized = false;
   bool _disposed = false;
+  bool _startPending = false;
+  bool _suppressProviderStatuses = false;
+  ScannerStatus? _lastEmittedStatus;
+  ScannerStatus? _pendingStableStatus;
+  Timer? _statusStabilizationTimer;
 
   @override
   ScannerProviderType get type => ScannerProviderType.zebra;
@@ -89,9 +96,15 @@ class ZebraBarcodeProvider implements BarcodeScannerProvider {
   @override
   Future<void> start() async {
     _ensureInitialized();
+    _statusStabilizationTimer?.cancel();
+    _pendingStableStatus = null;
+    _startPending = true;
+    _suppressProviderStatuses = false;
     try {
       await _methodChannel.invokeMethod<void>('start');
     } on PlatformException catch (error) {
+      _cancelStatusStabilization();
+      _startPending = false;
       final bridgeError = ScannerBridgeException(
         error.code,
         error.message ?? 'Unable to start Zebra DataWedge.',
@@ -107,10 +120,14 @@ class ZebraBarcodeProvider implements BarcodeScannerProvider {
     if (!_initialized) {
       return;
     }
+    _cancelStatusStabilization();
+    _startPending = false;
+    _suppressProviderStatuses = true;
     try {
       await _methodChannel.invokeMethod<void>('stop');
-      _statusController.add(ScannerStatus.stopped);
+      _emitStatus(ScannerStatus.stopped);
     } on PlatformException catch (error) {
+      _suppressProviderStatuses = false;
       final bridgeError = ScannerBridgeException(
         error.code,
         error.message ?? 'Unable to stop Zebra DataWedge.',
@@ -142,6 +159,7 @@ class ZebraBarcodeProvider implements BarcodeScannerProvider {
       return;
     }
     _disposed = true;
+    _cancelStatusStabilization();
     await _eventSubscription?.cancel();
     await _resultsController.close();
     await _statusController.close();
@@ -170,7 +188,24 @@ class ZebraBarcodeProvider implements BarcodeScannerProvider {
       return;
     }
     if (eventType == 'status') {
-      _statusController.add(_mapStatus(event['status']?.toString()));
+      final status = _mapStatus(event['status']?.toString());
+      if (_suppressProviderStatuses) {
+        return;
+      }
+      if (_startPending) {
+        if (status == ScannerStatus.ready || status == ScannerStatus.scanning) {
+          _pendingStableStatus = status;
+          _statusStabilizationTimer?.cancel();
+          _statusStabilizationTimer = Timer(
+            _statusStabilizationDelay,
+            _completeStartTransition,
+          );
+        } else {
+          _cancelStatusStabilization();
+        }
+        return;
+      }
+      _emitStatus(status);
       return;
     }
     if (eventType == 'error') {
@@ -192,6 +227,7 @@ class ZebraBarcodeProvider implements BarcodeScannerProvider {
           provider: ScannerProviderType.zebra,
           dataWedgeVersion: event['dataWedgeVersion']?.toString(),
           profileName: event['profileName']?.toString(),
+          profileDisplayName: event['profileDisplayName']?.toString(),
           applicationId: event['applicationId']?.toString(),
         ),
       );
@@ -213,6 +249,33 @@ class ZebraBarcodeProvider implements BarcodeScannerProvider {
       default:
         return ScannerStatus.unknown;
     }
+  }
+
+  void _emitStatus(ScannerStatus status) {
+    if (_lastEmittedStatus == status) {
+      return;
+    }
+    _lastEmittedStatus = status;
+    _statusController.add(status);
+  }
+
+  void _completeStartTransition() {
+    if (_disposed || !_startPending) {
+      return;
+    }
+    final status = _pendingStableStatus;
+    _pendingStableStatus = null;
+    _statusStabilizationTimer = null;
+    _startPending = false;
+    if (status != null) {
+      _emitStatus(status);
+    }
+  }
+
+  void _cancelStatusStabilization() {
+    _statusStabilizationTimer?.cancel();
+    _statusStabilizationTimer = null;
+    _pendingStableStatus = null;
   }
 
   void _ensureInitialized() {

@@ -37,8 +37,9 @@ class _ScannerExamplePageState extends State<ScannerExamplePage> {
   static const _duplicateCooldown = Duration(milliseconds: 800);
 
   ScannerBridge? _scanner;
-  _ScannerMode _mode = _ScannerMode.cameraFallback;
+  _ScannerMode _mode = _ScannerMode.auto;
   bool _isSwitchingMode = false;
+  bool _isChangingScannerState = false;
   bool _isInitializing = true;
   StreamSubscription<BarcodeScanResult>? _resultSubscription;
   StreamSubscription<ScannerStatus>? _statusSubscription;
@@ -56,11 +57,16 @@ class _ScannerExamplePageState extends State<ScannerExamplePage> {
   @override
   void initState() {
     super.initState();
+    _addDebugLog('Example started. Initial mode: ${_mode.name}');
     _initializeScanner();
   }
 
   void _listenToScanner(ScannerBridge scanner) {
     _resultSubscription = scanner.results.listen((result) {
+      _addDebugLog(
+        'barcode: value=${result.value}, format=${result.format ?? '-'}, '
+        'source=${result.source.name}',
+      );
       if (!mounted) {
         return;
       }
@@ -71,11 +77,13 @@ class _ScannerExamplePageState extends State<ScannerExamplePage> {
       });
     });
     _statusSubscription = scanner.status.listen((status) {
+      _addDebugLog('status: ${status.name}');
       if (mounted) {
         setState(() => _status = status);
       }
     });
     _errorSubscription = scanner.errors.listen((error) {
+      _addDebugLog('error: ${error.code}: ${error.message}');
       if (!mounted) {
         return;
       }
@@ -87,6 +95,11 @@ class _ScannerExamplePageState extends State<ScannerExamplePage> {
       });
     });
     _diagnosticsSubscription = scanner.diagnostics.listen((diagnostics) {
+      _addDebugLog(
+        'diagnostics: dataWedge=${diagnostics.dataWedgeVersion ?? '-'}, '
+        'profile=${diagnostics.profileDisplayName ?? diagnostics.profileName ?? '-'}, '
+        'applicationId=${diagnostics.applicationId ?? '-'}',
+      );
       if (mounted) {
         setState(() => _diagnostics = diagnostics);
       }
@@ -94,6 +107,7 @@ class _ScannerExamplePageState extends State<ScannerExamplePage> {
   }
 
   Future<void> _initializeScanner() async {
+    _addDebugLog('initializing: mode=${_mode.name}');
     final scanner = ScannerBridge(
       preferZebra: _mode == _ScannerMode.auto,
       duplicateScanCooldown: _duplicateCooldown,
@@ -106,8 +120,11 @@ class _ScannerExamplePageState extends State<ScannerExamplePage> {
         return;
       }
       setState(() => _capabilities = capabilities);
+      _addDebugLog('provider selected: ${capabilities.provider.name}');
       await scanner.start();
+      _addDebugLog('start completed');
     } on Object catch (error) {
+      _addDebugLog('initialization failure: $error');
       if (mounted) {
         _addLocalError(error, code: 'example_initialization_failed');
       }
@@ -122,6 +139,7 @@ class _ScannerExamplePageState extends State<ScannerExamplePage> {
     if (_isSwitchingMode || mode == _mode) {
       return;
     }
+    _addDebugLog('switching mode: ${_mode.name} -> ${mode.name}');
     setState(() {
       _mode = mode;
       _isSwitchingMode = true;
@@ -162,21 +180,51 @@ class _ScannerExamplePageState extends State<ScannerExamplePage> {
 
   Future<void> _toggleScanner() async {
     final scanner = _scanner;
-    if (scanner == null) {
+    if (scanner == null || _isChangingScannerState) {
       return;
     }
+    final shouldStop =
+        _status == ScannerStatus.scanning || _status == ScannerStatus.ready;
+    setState(() => _isChangingScannerState = true);
     try {
-      if (_status == ScannerStatus.scanning || _status == ScannerStatus.ready) {
+      if (shouldStop) {
+        _addDebugLog('stop requested');
         await scanner.stop();
+        await _waitForScannerStatus({ScannerStatus.stopped});
       } else {
+        _addDebugLog('start requested');
         await scanner.start();
+        await _waitForScannerStatus({
+          ScannerStatus.ready,
+          ScannerStatus.scanning,
+        });
       }
+      _addDebugLog('scanner action completed');
     } on Object catch (error) {
+      _addDebugLog('scanner action failure: $error');
       _addLocalError(error, code: 'example_action_failed');
+    } finally {
+      if (mounted) {
+        setState(() => _isChangingScannerState = false);
+      }
     }
   }
 
+  Future<void> _waitForScannerStatus(Set<ScannerStatus> expected) async {
+    if (expected.contains(_status)) {
+      return;
+    }
+    final scanner = _scanner;
+    if (scanner == null) {
+      return;
+    }
+    await scanner.status
+        .firstWhere(expected.contains)
+        .timeout(const Duration(seconds: 5));
+  }
+
   void _addLocalError(Object error, {required String code}) {
+    _addDebugLog('local error: $code: $error');
     if (!mounted) {
       return;
     }
@@ -187,6 +235,14 @@ class _ScannerExamplePageState extends State<ScannerExamplePage> {
       }
     });
   }
+
+  void _addDebugLog(String message) {
+    final line = '${DateTime.now().toIso8601String()} $message';
+    debugPrint('[scanner_bridge_example] $line');
+  }
+
+  bool get _scannerIsActive =>
+      _status == ScannerStatus.ready || _status == ScannerStatus.scanning;
 
   @override
   void dispose() {
@@ -203,13 +259,25 @@ class _ScannerExamplePageState extends State<ScannerExamplePage> {
         title: const Text('scanner_bridge example'),
         actions: [
           IconButton(
-            onPressed: capabilities == null ? null : _toggleScanner,
-            tooltip: 'Start or stop scanner',
-            icon: Icon(
-              _status == ScannerStatus.scanning
-                  ? Icons.pause_circle_outline
-                  : Icons.play_circle_outline,
-            ),
+            onPressed: capabilities == null || _isChangingScannerState
+                ? null
+                : _toggleScanner,
+            tooltip: _isChangingScannerState
+                ? 'Updating scanner'
+                : _scannerIsActive
+                ? 'Stop scanner'
+                : 'Start scanner',
+            icon: _isChangingScannerState
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(
+                    _scannerIsActive
+                        ? Icons.pause_circle_outline
+                        : Icons.play_circle_outline,
+                  ),
           ),
         ],
       ),
@@ -330,7 +398,9 @@ class _ScannerExamplePageState extends State<ScannerExamplePage> {
             const SizedBox(height: 12),
             Text('Diagnostics', style: theme.textTheme.labelLarge),
             Text('DataWedge version: ${_diagnostics!.dataWedgeVersion ?? '-'}'),
-            Text('Profile: ${_diagnostics!.profileName ?? '-'}'),
+            Text(
+              'Profile: ${_diagnostics!.profileDisplayName ?? _diagnostics!.profileName ?? '-'}',
+            ),
             Text('Application ID: ${_diagnostics!.applicationId ?? '-'}'),
           ],
           const SizedBox(height: 12),
