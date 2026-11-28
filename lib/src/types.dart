@@ -94,6 +94,7 @@ class ScannerDiagnostics {
     required this.provider,
     this.dataWedgeVersion,
     this.profileName,
+    this.profileDisplayName,
     this.applicationId,
   });
 
@@ -105,6 +106,9 @@ class ScannerDiagnostics {
 
   /// The DataWedge profile used by the provider, when applicable.
   final String? profileName;
+
+  /// A human-readable profile name for display, when available.
+  final String? profileDisplayName;
 
   /// The Android application id associated with the profile.
   final String? applicationId;

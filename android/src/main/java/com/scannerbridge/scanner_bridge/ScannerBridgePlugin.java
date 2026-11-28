@@ -122,7 +122,16 @@ public class ScannerBridgePlugin extends BroadcastReceiver implements
                 final Map<String, Object> event = new HashMap<>();
                 event.put("event", "diagnostics");
                 event.put("dataWedgeVersion", versionInfo.getString("DATAWEDGE"));
-                event.put("profileName", applicationContext.getPackageName());
+                event.put(
+                        "profileName",
+                        DataWedgeCommandBuilder.profileName(
+                                applicationContext.getPackageName(),
+                                getApplicationLabel()));
+                event.put(
+                        "profileDisplayName",
+                        DataWedgeCommandBuilder.profileDisplayName(
+                                applicationContext.getPackageName(),
+                                getApplicationLabel()));
                 event.put("applicationId", applicationContext.getPackageName());
                 sendEvent(event);
             }
@@ -155,6 +164,9 @@ public class ScannerBridgePlugin extends BroadcastReceiver implements
             event.put("result", result);
             event.put("commandIdentifier", intent.getStringExtra("COMMAND_IDENTIFIER"));
             final Bundle resultInfo = intent.getBundleExtra("RESULT_INFO");
+            if (isBenignResult(resultInfo)) {
+                return;
+            }
             if (resultInfo != null) {
                 event.put("resultInfo", bundleToStringMap(resultInfo));
             }
@@ -182,7 +194,6 @@ public class ScannerBridgePlugin extends BroadcastReceiver implements
         sendDataWedgeCommand(DataWedgeCommandBuilder.getVersionInfo());
         sendDataWedgeCommand(DataWedgeCommandBuilder.getScannerStatus());
         configureProfile();
-        sendDataWedgeCommand(DataWedgeCommandBuilder.scannerInputPlugin("ENABLE_PLUGIN"));
     }
 
     private void stopDataWedge() {
@@ -218,8 +229,19 @@ public class ScannerBridgePlugin extends BroadcastReceiver implements
 
     private void configureProfile() {
         final String applicationId = applicationContext.getPackageName();
-        sendDataWedgeCommand(DataWedgeCommandBuilder.barcodeProfile(applicationId));
-        sendDataWedgeCommand(DataWedgeCommandBuilder.intentProfile(applicationId, SCAN_ACTION));
+        final String applicationLabel = getApplicationLabel();
+        sendDataWedgeCommand(
+                DataWedgeCommandBuilder.barcodeProfile(applicationId, applicationLabel));
+        sendDataWedgeCommand(
+                DataWedgeCommandBuilder.intentProfile(applicationId, applicationLabel, SCAN_ACTION));
+        sendDataWedgeCommand(
+                DataWedgeCommandBuilder.switchToProfile(applicationId, applicationLabel));
+    }
+
+    private String getApplicationLabel() {
+        final CharSequence label = applicationContext.getPackageManager().getApplicationLabel(
+                applicationContext.getApplicationInfo());
+        return label == null ? "App" : label.toString();
     }
 
     @SuppressWarnings("unchecked")
@@ -267,6 +289,18 @@ public class ScannerBridgePlugin extends BroadcastReceiver implements
             values.put(key, String.valueOf(value));
         }
         return values;
+    }
+
+    private boolean isBenignResult(Bundle resultInfo) {
+        if (resultInfo == null) {
+            return false;
+        }
+        final String resultCode = resultInfo.getString("RESULT_CODE");
+        return "PROFILE_ALREADY_SET".equals(resultCode)
+                || "SCANNER_ALREADY_ENABLED".equals(resultCode)
+                || "SCANNER_ALREADY_DISABLED".equals(resultCode)
+                || "DATAWEDGE_ALREADY_ENABLED".equals(resultCode)
+                || "DATAWEDGE_ALREADY_DISABLED".equals(resultCode);
     }
 
     private void sendEvent(Map<String, Object> event) {

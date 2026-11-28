@@ -30,8 +30,7 @@ application id under `Diagnostics`.
 
 ## Manual checks
 
-1. Start in `Camera fallback` mode, grant camera permission and confirm the
-   status becomes `scanning`.
+1. Launch the app; it starts in `Auto / Zebra preferred` mode by default.
 2. Scan a barcode and confirm the last barcode and accepted count update.
 3. Scan the same barcode repeatedly within 800 ms. The accepted count should
    increase only once because duplicate results are filtered by the bridge.
@@ -51,8 +50,10 @@ application id under `Diagnostics`.
 
 The Zebra provider uses DataWedge intents; no Zebra SDK binary is bundled with
 this package. The example Android application id is
-`com.scannerbridge.scanner_bridge_example`, and the package creates or updates
-a DataWedge profile with that name when `Auto / Zebra preferred` is started.
+`com.scannerbridge.scanner_bridge_example`. The package creates or updates a
+short, application-specific DataWedge profile when `Auto / Zebra preferred` is
+started. The profile name is derived from the Android application label and a
+stable application-id hash, for example `SBExample (A1B2C3)`.
 
 Before the device arrives, the software-side preparation is complete. On the
 device, use this checklist:
