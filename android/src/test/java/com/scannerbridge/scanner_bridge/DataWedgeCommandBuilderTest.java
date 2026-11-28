@@ -47,7 +47,10 @@ public class DataWedgeCommandBuilderTest {
 
         final Map<String, Object> profile = map(command.getValue());
         assertEquals(
-                "SBExample" + String.format(Locale.ROOT, "%08X", "com.example.scanner".hashCode()),
+                "SBExample ("
+                        + String.format(Locale.ROOT, "%08X", "com.example.scanner".hashCode())
+                                .substring(0, 6)
+                        + ")",
                 profile.get("PROFILE_NAME"));
         assertEquals("UPDATE", profile.get("CONFIG_MODE"));
         final Map<String, Object> plugin = map(profile.get("PLUGIN_CONFIG"));
@@ -65,7 +68,10 @@ public class DataWedgeCommandBuilderTest {
 
         assertEquals(DataWedgeCommandBuilder.SWITCH_TO_PROFILE, command.getExtraKey());
         assertEquals(
-                "SBExample" + String.format(Locale.ROOT, "%08X", "com.example.scanner".hashCode()),
+                "SBExample ("
+                        + String.format(Locale.ROOT, "%08X", "com.example.scanner".hashCode())
+                                .substring(0, 6)
+                        + ")",
                 command.getValue());
         assertEquals("scanner_bridge_switch_profile", command.getCommandIdentifier());
     }
