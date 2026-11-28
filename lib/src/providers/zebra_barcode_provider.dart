@@ -193,8 +193,7 @@ class ZebraBarcodeProvider implements BarcodeScannerProvider {
         return;
       }
       if (_startPending) {
-        if (status == ScannerStatus.ready ||
-            status == ScannerStatus.scanning) {
+        if (status == ScannerStatus.ready || status == ScannerStatus.scanning) {
           _pendingStableStatus = status;
           _statusStabilizationTimer?.cancel();
           _statusStabilizationTimer = Timer(
